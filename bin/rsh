@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# rsh — оболочка через Shizuku (uid 2000, ADB-права).
+# Требует файл rish_shizuku.dex рядом со скриптом (см. extract-rish.sh).
+set -u
+SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+DIR="$(cd -- "$(dirname -- "$SELF")" && pwd)"
+DEX="${RISH_DEX:-$DIR/rish_shizuku.dex}"
+if [ ! -f "$DEX" ]; then
+  echo "Не найден $DEX — запусти $DIR/extract-rish.sh" >&2
+  exit 1
+fi
+export RISH_APPLICATION_ID="${RISH_APPLICATION_ID:-com.termux}"
+exec /system/bin/app_process \
+  -Djava.class.path="$DEX" \
+  /system/bin --nice-name=rish \
+  rikka.shizuku.shell.ShizukuShellLoader "$@"

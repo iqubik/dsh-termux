@@ -1,0 +1,42 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Ждёт запуска Shizuku и ставит Termux-плагины через ADB-права (uid 2000).
+# На MIUI/HyperOS pm install обычно блокируется (INSTALL_FAILED_USER_RESTRICTED) —
+# в этом случае используйте install-termux-plugins (UI-путь).
+export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+RSH="$HOME_DIR/bin/rsh"
+APKD="${TERMUX_PLUGINS_DIR:-$HOME_DIR/termux-plugins}"
+LOG="$HOME_DIR/.shizuku-install.log"
+exec >>"$LOG" 2>&1
+echo "=== $(date) shizuku watcher start ==="
+
+have() { /system/bin/cmd package list packages 2>/dev/null | grep -q "^package:$1$"; }
+
+# ждём Shizuku
+while :; do
+  out=$("$RSH" -c 'id' 2>/dev/null)
+  case "$out" in
+    *uid=2000*) echo "shizuku ready: $out"; break ;;
+  esac
+  sleep 3
+done
+
+# разрешение «поверх других приложений» для Termux (чтобы окна из фона)
+"$RSH" -c 'appops set --user 0 com.termux SYSTEM_ALERT_WINDOW allow' 2>&1
+
+install_pkg() {
+  pkg="$1"; file="$2"
+  if have "$pkg"; then echo "$pkg already installed"; return 0; fi
+  echo "installing $file ..."
+  "$RSH" -c "pm install -r -g '$APKD/$file'" 2>&1 | tail -3
+  if have "$pkg"; then echo "$pkg OK $(date +%T)"; return 0; fi
+  echo "$pkg FAILED"
+  return 1
+}
+
+install_pkg com.termux.widget termux-widget.apk
+install_pkg com.termux.api termux-api.apk
+install_pkg com.termux.boot termux-boot.apk
+
+echo "=== $(date) done; packages: ==="
+/system/bin/cmd package list packages 2>/dev/null | grep -i termux

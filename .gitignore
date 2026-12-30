@@ -1,0 +1,11 @@
+# логи и runtime-файлы
+dsh-web.log
+dsh-entry-url
+.plugin-install.log
+.shizuku-install.log
+*.log
+
+# бинарники, которые не коммитим
+*.dex
+*.apk
+termux-plugins/

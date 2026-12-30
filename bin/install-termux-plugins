@@ -1,0 +1,50 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Открывает установщики Termux-плагинов по очереди через UI.
+# Работает без Shizuku: требует, чтобы Termux был на переднем плане,
+# а в ~/.termux/termux.properties было allow-external-apps = true.
+# APK должны лежать в $HOME/termux-plugins (см. download-termux-plugins.sh).
+export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+export PATH="$PREFIX/bin:$PATH"
+HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+APKD="${TERMUX_PLUGINS_DIR:-$HOME_DIR/termux-plugins}"
+LOG="$HOME_DIR/.plugin-install.log"
+exec >>"$LOG" 2>&1
+echo "=== $(date) install watcher start ==="
+have() { /system/bin/cmd package list packages 2>/dev/null | grep -q "^package:$1$"; }
+wait_pkg() { local pkg="$1" n=0; while ! have "$pkg"; do sleep 2; n=$((n+1)); if [ "$n" -gt 900 ]; then return 1; fi; done; }
+open_apk() {
+  local file="$1"
+  local uri="content://com.termux.files${file}"
+  "$PREFIX/bin/am" start --user 0 -f 0x10000000 -a android.intent.action.VIEW \
+    -t application/vnd.android.package-archive -d "$uri" \
+    --grant-read-uri-permission
+}
+bring_termux() {
+  "$PREFIX/bin/am" start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
+}
+install_file() {
+  local pkg="$1" file="$2" tries=0 w
+  if have "$pkg"; then return 0; fi
+  while [ "$tries" -lt 3 ]; do
+    echo "open $file installer $(date +%T)"
+    bring_termux
+    sleep 1
+    open_apk "$APKD/$file"
+    w=0
+    while [ "$w" -lt 45 ]; do
+      sleep 2
+      have "$pkg" && { echo "$pkg installed $(date +%T)"; return 0; }
+      w=$((w+1))
+    done
+    tries=$((tries+1))
+  done
+  echo "waiting silently for $pkg"
+  wait_pkg "$pkg" && { echo "$pkg installed $(date +%T)"; return 0; }
+  echo "timeout waiting $pkg"
+  return 1
+}
+
+install_file com.termux.widget termux-widget.apk || exit 1
+install_file com.termux.api termux-api.apk || exit 1
+install_file com.termux.boot termux-boot.apk || exit 1
+echo "=== $(date) install watcher done ==="

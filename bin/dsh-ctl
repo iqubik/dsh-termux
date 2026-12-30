@@ -1,0 +1,195 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# dsh-ctl — управление DSH Web на Termux (Debian proot)
+# Использование: dsh-ctl {start|stop|restart|open|status|url|logs}
+set -u
+
+# Окружение: Termux (обычная оболочка) или Debian proot.
+if [ "${container:-}" = "proot-distro" ] || [ -n "${DSH_INSTALL_DIR:-}" ]; then
+  IN_PROOT=1
+  TERMUX_HOME="${TERMUX_HOME:-/data/data/com.termux/files/home}"
+else
+  IN_PROOT=0
+  TERMUX_HOME="${TERMUX_HOME:-$HOME}"
+fi
+export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+export HOME="$TERMUX_HOME"
+export PATH="$PREFIX/bin:$PATH"
+
+DSH_PORT="${DSH_PORT:-8080}"
+DSH_URL="http://127.0.0.1:${DSH_PORT}"
+LOG_FILE="$TERMUX_HOME/dsh-web.log"
+ENTRY_FILE="$TERMUX_HOME/dsh-entry-url"
+PROOT_DISTRO="$PREFIX/bin/proot-distro"
+CONTAINER="${DSH_CONTAINER:-debian}"
+GUEST_DIR="${DSH_GUEST_DIR:-/root/storage/dsha}"
+
+# Команда внутри Debian: найти dsh в кэше npx или в PATH и запустить web-сервер.
+GUEST_CMD='
+BIN=$(ls -t "$HOME"/.npm/_npx/*/node_modules/@deepseek-ai/dsh/lib/bin.js 2>/dev/null | head -n1)
+if [ -n "$BIN" ]; then
+  exec node "$BIN" web --no-open --port '"$DSH_PORT"'
+fi
+if command -v dsh >/dev/null 2>&1; then
+  exec dsh web --no-open --port '"$DSH_PORT"'
+fi
+echo "dsh не найден: ни в ~/.npm/_npx, ни в PATH" >&2
+exit 1
+'
+
+is_running() {
+  curl -s -o /dev/null --max-time 2 "$DSH_URL/" 2>/dev/null
+}
+
+save_entry_url() {
+  # "dsh web: http://127.0.0.1:8080/?token=..." печатается при старте;
+  # токен разовый (на процесс), поэтому берём последний из лога.
+  local u
+  u=$(grep -aoE "dsh web: https?://[^[:space:]]+" "$LOG_FILE" 2>/dev/null | tail -n 1 | sed 's/^dsh web: //')
+  if [ -n "$u" ]; then
+    printf '%s\n' "$u" > "$ENTRY_FILE"
+    chmod 600 "$ENTRY_FILE" 2>/dev/null || true
+  fi
+}
+
+entry_url() {
+  if [ -s "$ENTRY_FILE" ]; then
+    cat "$ENTRY_FILE"
+  else
+    printf '%s\n' "$DSH_URL"
+  fi
+}
+
+api_ready() {
+  [ -x "$PREFIX/bin/termux-notification" ] || return 1
+  timeout 2 /system/bin/cmd package list packages 2>/dev/null | grep -q '^package:com.termux.api$'
+}
+
+toast() {
+  api_ready || return 0
+  timeout 3 "$PREFIX/bin/termux-toast" "$1" >/dev/null 2>&1 || true
+}
+
+notify_running() {
+  api_ready || return 0
+  timeout 5 "$PREFIX/bin/termux-notification" --id dsh-web \
+    --title "DSH Web" --content "Running: ${DSH_URL}" \
+    --ongoing --priority low --icon dns \
+    --button1 "Open" --button1-action "$TERMUX_HOME/bin/dsh-ctl open" \
+    --button2 "Restart" --button2-action "$TERMUX_HOME/bin/dsh-ctl restart" \
+    --button3 "Stop" --button3-action "$TERMUX_HOME/bin/dsh-ctl stop" \
+    >/dev/null 2>&1 || true
+}
+
+notify_stopped() {
+  api_ready || return 0
+  timeout 5 "$PREFIX/bin/termux-notification-remove" dsh-web >/dev/null 2>&1 || true
+}
+
+start_server() {
+  if is_running; then
+    echo "DSH уже запущен: $DSH_URL"
+    save_entry_url
+    notify_running
+    return 0
+  fi
+  if [ ! -x "$PROOT_DISTRO" ]; then
+    echo "Не найден proot-distro: $PROOT_DISTRO" >&2
+    return 1
+  fi
+  termux-wake-lock >/dev/null 2>&1 || true
+  : > "$LOG_FILE"
+  setsid nohup "$PROOT_DISTRO" login "$CONTAINER" --work-dir "$GUEST_DIR" -- /bin/bash -lc "$GUEST_CMD" >> "$LOG_FILE" 2>&1 < /dev/null &
+  echo "Запускаю DSH на $DSH_URL ..."
+  i=0
+  while [ "$i" -lt 45 ]; do
+    if is_running; then
+      echo "DSH запущен: $DSH_URL"
+      sleep 1
+      save_entry_url
+      if [ -s "$ENTRY_FILE" ]; then
+        echo "Ссылка для входа (с токеном): $(cat "$ENTRY_FILE")"
+      fi
+      notify_running
+      toast "DSH started"
+      return 0
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  echo "DSH не поднялся за 45 с. Лог: $LOG_FILE" >&2
+  tail -n 20 "$LOG_FILE" >&2 2>/dev/null
+  return 1
+}
+
+stop_server() {
+  pkill -f '[n]ode_modules/\.bin/dsh web' 2>/dev/null || true
+  pkill -f '@deepseek-ai/dsh/lib/bin\.js web' 2>/dev/null || true
+  pkill -f '[n]pm exec @deepseek-ai/dsh web' 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    is_running || break
+    sleep 1
+    i=$((i + 1))
+  done
+  if is_running; then
+    echo "Не удалось остановить DSH: порт $DSH_PORT всё ещё отвечает" >&2
+    return 1
+  fi
+  termux-wake-unlock >/dev/null 2>&1 || true
+  notify_stopped
+  toast "DSH stopped"
+  echo "DSH остановлен"
+}
+
+open_dsh() {
+  if ! is_running; then
+    start_server || return 1
+  fi
+  termux-open-url "$(entry_url)" >/dev/null 2>&1 || echo "Открой вручную: $(entry_url)"
+}
+
+status_server() {
+  if is_running; then
+    echo "● DSH работает: $DSH_URL"
+    PIDS=$(pgrep -f '(@deepseek-ai/dsh|node_modules/\.bin/dsh).*web' 2>/dev/null | tr '\n' ' ')
+    [ -n "$PIDS" ] && echo "  PID: $PIDS"
+    [ -s "$ENTRY_FILE" ] && echo "  Ссылка для входа: $(cat "$ENTRY_FILE")"
+  else
+    echo "○ DSH не запущен"
+  fi
+  echo "--- последние строки лога ($LOG_FILE) ---"
+  tail -n 12 "$LOG_FILE" 2>/dev/null || echo "(лог пуст)"
+}
+
+CMD="${1:-}"
+if [ -z "$CMD" ]; then
+  case "$(basename "$0")" in
+    dsh-start)   CMD=start ;;
+    dsh-stop)    CMD=stop ;;
+    dsh-restart) CMD=restart ;;
+    dsh-open)    CMD=open ;;
+    dsh-url)     CMD=url ;;
+    dsh-logs)    CMD=logs ;;
+    *)           CMD=status ;;
+  esac
+fi
+
+case "$CMD" in
+  start|stop|restart|open)
+    if [ "$IN_PROOT" = 1 ]; then
+      echo "Ты внутри Debian (proot). Выйди из него (exit) и запусти: dsh-$CMD" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+case "$CMD" in
+  start)   start_server ;;
+  stop)    stop_server ;;
+  restart) stop_server || exit 1; sleep 1; start_server ;;
+  open)    open_dsh ;;
+  status)  status_server ;;
+  url)     entry_url ;;
+  logs)    tail -n "${2:-50}" "$LOG_FILE" ;;
+  *) echo "Использование: dsh-ctl {start|stop|restart|open|status|url|logs}" >&2; exit 2 ;;
+esac

@@ -1,0 +1,112 @@
+# DSH на Termux (Android 15 / HyperOS)
+
+Скрипты для управления **DeepSeek Harness (DSH) Web** на телефоне: DSH работает
+внутри Debian `proot-distro` на Termux, а управление — из Termux, уведомления
+шторки, виджетов Termux:Widget и автозапуска Termux:Boot.
+
+Дополнительно — обёртка `rsh` для командной оболочки **Shizuku** (ADB-shell,
+uid 2000), через которую можно управлять телефоном: запускать activity,
+нажимать (`input tap`), читать UI (`uiautomator dump`), делать скриншоты.
+
+## Состав
+
+| Файл | Назначение |
+|---|---|
+| `bin/dsh-ctl` | главный скрипт: `start/stop/restart/open/status/url/logs`; запускает `dsh web` в Debian proot, хранит ссылку-приглашение (token) в `~/dsh-entry-url`, шлёт уведомление с кнопками |
+| `bin/rsh` | оболочка Shizuku (`rish` wrapper): `rsh -c 'id'` → `uid=2000(shell)` |
+| `bin/extract-rish.sh` | достаёт `rish` и `rish_shizuku.dex` из установленного Shizuku APK (бинарники в репозиторий не входят) |
+| `bin/download-termux-plugins.sh` | скачивает GitHub-сборки Termux:Widget / Termux:API / Termux:Boot |
+| `bin/install-termux-plugins` | ставит плагины через UI (работает без Shizuku) |
+| `bin/shizuku-install-plugins` | ставит плагины молча через Shizuku (`pm install`; на MIUI блокируется) |
+| `shortcuts/`, `shortcuts/tasks/` | скрипты для Termux:Widget: `DSH-OPEN`, `DSH-START`, `DSH-STOP`, `DSH-RESTART`, `DSH-STATUS`, `DSH-LOG` |
+| `termux/boot/50-dsh.sh` | автозапуск сервера при загрузке (Termux:Boot) |
+| `install.sh`, `uninstall.sh` | установка/удаление |
+| `docs/NOTES.md` | заметки по окружению и уровню контроля |
+
+## Как это работает
+
+1. `dsh-ctl start` вызывает `proot-distro login debian` и внутри контейнера
+   находит `dsh` (кэш `~/.npm/_npx/*/node_modules/@deepseek-ai/dsh/lib/bin.js`
+   или `dsh` в PATH) и запускает `dsh web --no-open --port 8080`.
+2. Вывод сервера пишется в `~/dsh-web.log`; из него извлекается
+   `http://127.0.0.1:8080/?token=...` и сохраняется в `~/dsh-entry-url`
+   (токен нужен для первичного входа в браузере; cookie-сессия живёт 30 дней
+   и переживает рестарт сервера).
+3. Если установлены Termux:API — показывается постоянное уведомление
+   «DSH Web» с кнопками **Open / Restart / Stop**.
+4. Скрипты из `shortcuts/` дают ярлыки для виджета Termux:Widget.
+
+## Требования
+
+- Termux из **GitHub** (не Play Store) + `proot-distro` + Debian 13 (trixie).
+- Внутри Debian: Node.js 24 и `@deepseek-ai/dsh` (в кэше `npx` или глобально).
+- Termux-плагины (совместимы именно с GitHub-сборкой Termux):
+  `Termux:Widget`, `Termux:API`, `Termux:Boot`.
+- Для `rsh`: приложение **Shizuku**, запущенное через «Беспроводную отладку».
+- `allow-external-apps = true` в `~/.termux/termux.properties`
+  (нужно для установки APK через UI и открытия файлов из других приложений).
+
+## Установка
+
+```bash
+# в Termux
+pkg install proot-distro unzip curl
+git clone https://github.com/iqubik/dsh-termux.git ~/dsh-termux
+cd ~/dsh-termux
+bash install.sh
+```
+
+`install.sh` раскладывает скрипты в `~/bin`, `~/.shortcuts`, `~/.termux/boot`,
+делает симлинки команд в `$PREFIX/bin` (и в `/usr/local/bin` Debian-контейнера,
+если он есть), создаёт динамические ярлыки Termux:Widget и, если установлен
+Shizuku, извлекает `rish_shizuku.dex`.
+
+## Использование
+
+```bash
+dsh-start      # запустить DSH (если ещё не запущен)
+dsh-status     # статус, PID и ссылка для входа
+dsh-url        # только ссылка с токеном
+dsh-restart    # перезапустить
+dsh-stop       # остановить
+dsh-open       # открыть ссылку для входа в браузере
+dsh-logs       # последние строки лога
+rsh -c 'id'    # ADB-shell через Shizuku (uid 2000)
+```
+
+> Команды `dsh-start/stop/restart/open` не работают изнутри Debian (`root@localhost`) —
+> их нужно запускать из Termux или через уведомление/ярлык/`dsh-ctl`.
+> `dsh-status`, `dsh-url`, `dsh-logs` работают и в Debian.
+
+### Виджет и уведомления
+
+- После `bash install.sh` в Termux:Widget будут динамические ярлыки
+  `DSH-OPEN`, `DSH-START`, `DSH-STOP`, `DSH-RESTART`, `DSH-STATUS`, `DSH-LOG`
+  (долгое нажатие на иконку Termux:Widget → закрепить на рабочий стол) либо
+  добавьте виджет на рабочий стол и выберите скрипты.
+- Кнопка **Restart** в уведомлении перезапускает сервер (страница обновится).
+
+## Shizuku и rsh
+
+```bash
+./bin/extract-rish.sh          # достать rish_shizuku.dex из Shizuku APK
+rsh -c 'id'                    # uid=2000(shell)
+rsh -c 'input tap 540 1110'    # нажатие по координатам
+rsh -c 'uiautomator dump /sdcard/ui.xml'
+rsh -c 'am start --user 0 -a android.settings.SETTINGS'
+```
+
+`rsh` работает и из Termux, и из Debian. После перезагрузки телефона Shizuku
+нужно запустить заново (беспроводная отладка); без root автозапуск Shizuku
+недоступен.
+
+## Ограничения
+
+- **Нет root**: bootloader locked, `su` отсутствует. `root` в Debian proot —
+  виртуальный.
+- На **MIUI/HyperOS** `pm install` через shell блокируется
+  (`INSTALL_FAILED_USER_RESTRICTED`) — установка APK идёт через UI-диалог
+  (кнопки жмутся через `rsh -c 'input tap ...'`).
+- Нет доступа к приватным данным других приложений (SELinux/песочница).
+- После перезагрузки Shizuku стартует вручную; DSH-сервер поднимается
+  автоматически через Termux:Boot.
