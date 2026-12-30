@@ -18,6 +18,9 @@ uid 2000), через которую можно управлять телефо�
 | `bin/download-termux-plugins.sh` | скачивает GitHub-сборки Termux:Widget / Termux:API / Termux:Boot |
 | `bin/install-termux-plugins` | ставит плагины через UI (работает без Shizuku) |
 | `bin/shizuku-install-plugins` | ставит плагины молча через Shizuku (`pm install`; на MIUI блокируется) |
+| `bin/phone-ocr` | снимок экрана через `rsh` + OCR (Tesseract, `rus+eng`) → текст в stdout |
+| `bin/cdp-connect` | проброс Chrome DevTools с телефона на `127.0.0.1:9222` через локальный adb |
+| `bin/cdp.mjs` | мини-CLI над Chrome DevTools Protocol: `version`, `list`, `eval <tab> <js>` |
 | `shortcuts/`, `shortcuts/tasks/` | скрипты для Termux:Widget: `DSH-OPEN`, `DSH-START`, `DSH-STOP`, `DSH-RESTART`, `DSH-STATUS`, `DSH-LOG` |
 | `termux/boot/50-dsh.sh` | автозапуск сервера при загрузке (Termux:Boot) |
 | `install.sh`, `uninstall.sh` | установка/удаление |
@@ -99,6 +102,40 @@ rsh -c 'am start --user 0 -a android.settings.SETTINGS'
 `rsh` работает и из Termux, и из Debian. После перезагрузки телефона Shizuku
 нужно запустить заново (беспроводная отладка); без root автозапуск Shizuku
 недоступен.
+
+## OCR (скриншоты → текст)
+
+В Debian: `apt install tesseract-ocr tesseract-ocr-rus`, затем
+
+```bash
+phone-ocr                 # снять экран и распознать (rus+eng)
+phone-ocr eng             # другой набор языков
+```
+
+Снимок делается через `rsh -c 'screencap -p /sdcard/dsh-ocr.png'`.
+
+## ADB и Chrome DevTools (CDP)
+
+Настоящий локальный adb поднимается через ту же «Беспроводную отладку».
+В Debian: `apt install adb`.
+
+1. Настройки → Для разработчиков → **Отладка по Wi‑Fi** (вкл).
+2. «Подключить устройство с помощью кода подключения» → на экране код и порт.
+3. В Debian:
+
+```bash
+adb pair 127.0.0.1:<порт_пары> <код>
+adb connect 127.0.0.1:<порт_из_строки_IP-адрес_и_порт>
+cdp-connect                # adb forward tcp:9222 localabstract:chrome_devtools_remote
+cdp version
+cdp list
+cdp eval 127.0.0.1:8080 'document.title'
+```
+
+Это даёт CDP: DOM, JS-eval, навигацию, куки и сеть внутри Chrome на телефоне —
+в том числе для вкладки с DSH Web UI (раньше `uiautomator` видел только
+адресную строку Chrome). Порт `adb connect` меняется после перезагрузки —
+смотри строку «IP-адрес и порт» на экране беспроводной отладки.
 
 ## Ограничения
 

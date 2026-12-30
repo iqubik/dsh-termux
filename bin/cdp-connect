@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Пробрасывает Chrome DevTools (CDP) с телефона на 127.0.0.1:9222 через локальный adb.
+# Использование: cdp-connect [adb-серийник]
+set -euo pipefail
+command -v adb >/dev/null 2>&1 || { echo "adb не установлен (apt install adb)" >&2; exit 1; }
+PORT="${CDP_PORT:-9222}"
+TARGET="${1:-}"
+if [ -z "$TARGET" ]; then
+  TARGET=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')
+fi
+if [ -z "$TARGET" ]; then
+  echo "Нет подключённого adb-устройства." >&2
+  echo "Включи «Отладка по Wi-Fi» (Настройки → Для разработчиков → Отладка по Wi-Fi):" >&2
+  echo "  1) «Подключить устройство с помощью кода подключения» → код и порт" >&2
+  echo "  2) adb pair 127.0.0.1:<порт_пары> <код>" >&2
+  echo "  3) adb connect 127.0.0.1:<порт_из_строки «IP-адрес и порт»>" >&2
+  exit 1
+fi
+adb -s "$TARGET" forward "tcp:${PORT}" localabstract:chrome_devtools_remote >/dev/null
+echo "CDP готов: http://127.0.0.1:${PORT} (adb: $TARGET)"

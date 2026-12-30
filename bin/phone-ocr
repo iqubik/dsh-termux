@@ -1,0 +1,18 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Снимок экрана через Shizuku (rsh) и распознавание текста Tesseract.
+# Использование: phone-ocr [rus+eng]
+# Нужны: rsh (Shizuku) и tesseract-ocr + языковые пакеты (в Debian).
+set -u
+LANGS="${1:-rus+eng}"
+RSH="${RSH_BIN:-$(command -v rsh 2>/dev/null || true)}"
+[ -n "$RSH" ] || RSH="/data/data/com.termux/files/home/bin/rsh"
+command -v tesseract >/dev/null 2>&1 || {
+  echo "tesseract не установлен: apt install tesseract-ocr tesseract-ocr-rus" >&2
+  exit 1
+}
+OUT="${PHONE_OCR_FILE:-/sdcard/dsh-ocr.png}"
+"$RSH" -c "screencap -p $OUT" >/dev/null 2>&1 || {
+  echo "rsh/screencap не сработал" >&2
+  exit 1
+}
+tesseract "$OUT" stdout -l "$LANGS" 2>/dev/null
