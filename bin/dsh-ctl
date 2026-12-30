@@ -38,6 +38,8 @@ case "$CONTAINER" in
 esac
 
 # Команда внутри Debian: найти dsh в кэше npx или в PATH и запустить web-сервер.
+# Переменные раскрываются в шелле внутри Debian, поэтому одинарные кавычки намеренны.
+# shellcheck disable=SC2016
 GUEST_CMD='
 BIN=$(ls -t "$HOME"/.npm/_npx/*/node_modules/@deepseek-ai/dsh/lib/bin.js 2>/dev/null | head -n1)
 if [ -n "$BIN" ]; then
@@ -66,7 +68,9 @@ save_entry_url() {
 }
 
 entry_url() {
-  [ -e "$ENTRY_FILE" ] && chmod 600 "$ENTRY_FILE" 2>/dev/null || true
+  if [ -e "$ENTRY_FILE" ]; then
+    chmod 600 "$ENTRY_FILE" 2>/dev/null || true
+  fi
   if [ -s "$ENTRY_FILE" ]; then
     cat "$ENTRY_FILE"
   else
