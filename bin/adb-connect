@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Автоматически подключает adb к телефону: находит текущий порт wireless adb через Shizuku.
+# Печатает серийник подключённого устройства.
+set -euo pipefail
+
+ADB_HOST="${ADB_HOST:-127.0.0.1}"
+ADB_CONNECT_AUTOSTART_SHIZUKU="${ADB_CONNECT_AUTOSTART_SHIZUKU:-1}"
+SHIZUKU_WAIT="${SHIZUKU_WAIT:-8}"
+ADB_SCAN_START="${ADB_SCAN_START:-30000}"
+ADB_SCAN_END="${ADB_SCAN_END:-65535}"
+ADB_CONNECT_CACHE="${ADB_CONNECT_CACHE:-/tmp/dsh-adb-port}"
+
+command -v adb >/dev/null 2>&1 || { echo "adb не установлен (apt install adb)" >&2; exit 1; }
+
+connected_device() {
+  adb devices | awk 'NR>1 && $2=="device"{print $1; exit}'
+}
+
+rsh_bin() {
+  local p
+  if [ -n "${RSH_BIN:-}" ] && [ -x "${RSH_BIN}" ]; then
+    printf '%s\n' "$RSH_BIN"
+    return 0
+  fi
+  p=$(command -v rsh 2>/dev/null || true)
+  if [ -n "$p" ] && [ -x "$p" ]; then
+    printf '%s\n' "$p"
+    return 0
+  fi
+  p=/data/data/com.termux/files/home/bin/rsh
+  if [ -x "$p" ]; then
+    printf '%s\n' "$p"
+    return 0
+  fi
+  return 1
+}
+
+shizuku_ready() {
+  local r
+  r=$(rsh_bin) || return 1
+  "$r" -c 'id' 2>/dev/null | grep -q 'uid=2000'
+}
+
+start_shizuku() {
+  local tp th bash_bin am_bin
+  tp="${PREFIX:-/data/data/com.termux/files/usr}"
+  th="${TERMUX_HOME:-/data/data/com.termux/files/home}"
+  bash_bin="$tp/bin/bash"
+  am_bin="$tp/bin/am"
+  if [ ! -x "$bash_bin" ] || [ ! -x "$am_bin" ]; then
+    return 1
+  fi
+  env -u container -u DSH_INSTALL_DIR \
+    HOME="$th" PREFIX="$tp" TERMUX_HOME="$th" \
+    PATH="$tp/bin:/system/bin:/usr/local/bin:/usr/bin:/bin" \
+    "$bash_bin" -c "$am_bin start --user 0 -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity" \
+    >/dev/null 2>&1 || true
+}
+
+wait_shizuku() {
+  local i=0
+  while [ "$i" -lt "$SHIZUKU_WAIT" ]; do
+    if shizuku_ready; then
+      return 0
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
+
+discover_ports() {
+  local r ports hex
+  r=$(rsh_bin) || return 1
+  # Команда выполняется в shell на телефоне; одинарные кавычки для awk намеренны.
+  # shellcheck disable=SC2016
+  ports=$("$r" -c 'awk '\''$4=="0A" && $8=="2000" {split($2,a,":"); print a[2]}'\'' /proc/net/tcp /proc/net/tcp6 2>/dev/null' | tr 'A-F' 'a-f' | sort -u)
+  for hex in $ports; do
+    case "$hex" in
+      ''|*[!0-9a-f]*) continue ;;
+    esac
+    printf '%d\n' "$((16#$hex))"
+  done | sort -n -u
+}
+
+scan_ports() {
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "$ADB_SCAN_START" "$ADB_SCAN_END" <<'PY'
+import concurrent.futures
+import socket
+import sys
+
+lo, hi = int(sys.argv[1]), int(sys.argv[2])
+
+def check(port):
+    s = socket.socket()
+    s.settimeout(0.05)
+    try:
+        s.connect(("127.0.0.1", port))
+        return port
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=512) as ex:
+    for port in ex.map(check, range(lo, hi + 1)):
+        if port:
+            print(port)
+PY
+}
+
+try_ports_from_stdin() {
+  local port target
+  while IFS= read -r port; do
+    case "$port" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    target="$ADB_HOST:$port"
+    adb connect "$target" >/dev/null 2>&1 || true
+    if adb devices | awk -v t="$target" 'NR>1 && $1==t && $2=="device"{found=1} END{exit !found}'; then
+      printf '%s\n' "$target"
+      return 0
+    fi
+  done
+  return 1
+}
+
+try_cached_target() {
+  local t
+  [ -s "$ADB_CONNECT_CACHE" ] || return 1
+  t=$(cat "$ADB_CONNECT_CACHE" 2>/dev/null || true)
+  case "$t" in
+    ''|*:*:*) return 1 ;;
+    *:*) ;;
+    *) return 1 ;;
+  esac
+  adb connect "$t" >/dev/null 2>&1 || true
+  if adb devices | awk -v t="$t" 'NR>1 && $1==t && $2=="device"{found=1} END{exit !found}'; then
+    printf '%s\n' "$t"
+    return 0
+  fi
+  return 1
+}
+
+save_target() {
+  printf '%s\n' "$1" > "$ADB_CONNECT_CACHE" 2>/dev/null || true
+  chmod 600 "$ADB_CONNECT_CACHE" 2>/dev/null || true
+}
+
+TARGET=$(connected_device || true)
+if [ -n "$TARGET" ]; then
+  printf '%s\n' "$TARGET"
+  exit 0
+fi
+
+if TARGET=$(try_cached_target); then
+  printf '%s\n' "$TARGET"
+  exit 0
+fi
+
+if shizuku_ready; then
+  if TARGET=$(discover_ports 2>/dev/null | try_ports_from_stdin); then
+    save_target "$TARGET"
+    printf '%s\n' "$TARGET"
+    exit 0
+  fi
+else
+  # Shizuku недоступен: ищем порт adbd сканированием localhost.
+  if TARGET=$(scan_ports 2>/dev/null | try_ports_from_stdin); then
+    save_target "$TARGET"
+    printf '%s\n' "$TARGET"
+    exit 0
+  fi
+  if [ "$ADB_CONNECT_AUTOSTART_SHIZUKU" = 1 ]; then
+    start_shizuku || true
+  fi
+  if wait_shizuku; then
+    if TARGET=$(discover_ports 2>/dev/null | try_ports_from_stdin); then
+      save_target "$TARGET"
+      printf '%s\n' "$TARGET"
+      exit 0
+    fi
+  fi
+fi
+
+echo "Не удалось подключить adb автоматически (порт adbd не найден или не поднялся)." >&2
+echo "Проверь: беспроводная отладка включена; Shizuku запущен; телефон разблокирован." >&2
+exit 1

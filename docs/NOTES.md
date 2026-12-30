@@ -46,6 +46,12 @@ Android 15 (SDK 35), arm64-v8a, 6 CPU, 10 GiB RAM, диск 225 ГБ (≈112 Г�
   `adb pair 127.0.0.1:<порт_пары> <6-значный код>`, затем
   `adb connect 127.0.0.1:<порт>` (на этой сессии — 38865). После спаривания
   `adb devices` показывает `127.0.0.1:<порт> device`, `adb shell id` → uid 2000.
+- 30.12.2026: порт wireless debugging изменился после паузы (38865 → 38239);
+  `adb-connect`/`cdp-connect` находят актуальный порт `adbd` (uid 2000) через
+  Shizuku по `/proc/net/tcp{,6}` и сами делают `adb connect`; если Shizuku
+  недоступен, порт ищется сканированием localhost и запоминается в
+  `/tmp/dsh-adb-port`, затем скрипт пытается открыть MainActivity Shizuku.
+  Ручной `adb connect` нужен только при первом спаривании или сбросе ключей.
 - CDP: `cdp-connect` (то же, что `adb forward tcp:9222 localabstract:chrome_devtools_remote`),
   затем `cdp list` / `cdp eval <tab> <js>`. В `/json/list` видно 18 вкладок
   Chrome, включая `http://127.0.0.1:8080/` (DSH). Это уровень DOM/JS, а не

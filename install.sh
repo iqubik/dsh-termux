@@ -22,7 +22,7 @@ install_script() {
   chmod 700 "$1"
 }
 
-for f in dsh-ctl rsh extract-rish.sh download-termux-plugins.sh install-termux-plugins shizuku-install-plugins phone-ocr cdp-connect cdp.mjs; do
+for f in dsh-ctl rsh extract-rish.sh download-termux-plugins.sh install-termux-plugins shizuku-install-plugins phone-ocr adb-connect cdp-connect cdp.mjs; do
   install_script "$BIN/$f" "$REPO/bin/$f"
 done
 for f in DSH-LOG DSH-STATUS; do
@@ -39,6 +39,7 @@ for c in dsh-ctl dsh-start dsh-stop dsh-restart dsh-open dsh-status dsh-url dsh-
 done
 ln -sfn "$BIN/rsh" "$PREFIX/bin/rsh"
 ln -sfn "$BIN/phone-ocr" "$PREFIX/bin/phone-ocr"
+ln -sfn "$BIN/adb-connect" "$PREFIX/bin/adb-connect"
 ln -sfn "$BIN/cdp-connect" "$PREFIX/bin/cdp-connect"
 ln -sfn "$BIN/cdp.mjs" "$PREFIX/bin/cdp"
 
@@ -59,6 +60,7 @@ if [ -d "$ROOTFS/usr/local/bin" ]; then
   done
   ln -sfn "$BIN/rsh" "$ROOTFS/usr/local/bin/rsh"
   ln -sfn "$BIN/phone-ocr" "$ROOTFS/usr/local/bin/phone-ocr"
+  ln -sfn "$BIN/adb-connect" "$ROOTFS/usr/local/bin/adb-connect"
   ln -sfn "$BIN/cdp-connect" "$ROOTFS/usr/local/bin/cdp-connect"
   ln -sfn "$BIN/cdp.mjs" "$ROOTFS/usr/local/bin/cdp"
 fi

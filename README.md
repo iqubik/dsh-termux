@@ -19,7 +19,8 @@ uid 2000), через которую можно управлять телефо�
 | `bin/install-termux-plugins` | ставит плагины через UI (работает без Shizuku) |
 | `bin/shizuku-install-plugins` | ставит плагины молча через Shizuku (`pm install`; на MIUI блокируется) |
 | `bin/phone-ocr` | снимок экрана через `rsh` во временный файл + OCR (Tesseract, `rus+eng`) → текст в stdout |
-| `bin/cdp-connect` | проброс Chrome DevTools с телефона на `127.0.0.1:9222` через локальный adb |
+| `bin/adb-connect` | находит текущий порт wireless adb через Shizuku, подключает adb (при необходимости открывает приложение Shizuku) |
+| `bin/cdp-connect` | проброс Chrome DevTools с телефона на `127.0.0.1:9222`; при отсутствии adb-устройства сам вызывает `adb-connect` |
 | `bin/cdp.mjs` | мини-CLI над Chrome DevTools Protocol: `version`, `list`, `eval <tab> <js>` |
 | `shortcuts/`, `shortcuts/tasks/` | скрипты для Termux:Widget: `DSH-OPEN`, `DSH-START`, `DSH-STOP`, `DSH-RESTART`, `DSH-STATUS`, `DSH-LOG` |
 | `termux/boot/50-dsh.sh` | автозапуск сервера при загрузке (Termux:Boot) |
@@ -78,6 +79,7 @@ dsh-restart    # перезапустить
 dsh-stop       # остановить
 dsh-open       # открыть ссылку для входа в браузере
 dsh-logs       # последние строки лога
+adb-connect    # восстановить adb-соединение (найти актуальный порт adbd)
 rsh -c 'id'    # ADB-shell через Shizuku (uid 2000)
 ```
 
@@ -135,6 +137,14 @@ cdp version
 cdp list
 cdp eval 127.0.0.1:8080 'document.title'
 ```
+
+Если соединение потеряно (порт беспроводной отладки сменился после паузы или
+перезапуска), `cdp-connect` сам вызовет `adb-connect`: скрипт через Shizuku
+читает `/proc/net/tcp{,6}`, находит слушающий сокет `adbd` (uid 2000) и делает
+`adb connect`. Если Shizuku недоступен, скрипт ищет порт сканированием
+localhost и запоминает удачный в `/tmp/dsh-adb-port`; затем при необходимости
+пытается открыть MainActivity Shizuku. Ручной `adb connect` нужен только при
+первом спаривании или сбросе adb-ключей.
 
 Это даёт CDP: DOM, JS-eval, навигацию, куки и сеть внутри Chrome на телефоне —
 в том числе для вкладки с DSH Web UI (раньше `uiautomator` видел только
