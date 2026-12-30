@@ -15,10 +15,10 @@ uid 2000), через которую можно управлять телефо�
 | `bin/dsh-ctl` | главный скрипт: `start/stop/restart/open/status/url/logs`; запускает `dsh web` в Debian proot, хранит ссылку-приглашение (token) в `~/dsh-entry-url`, шлёт уведомление с кнопками |
 | `bin/rsh` | оболочка Shizuku (`rish` wrapper): `rsh -c 'id'` → `uid=2000(shell)` |
 | `bin/extract-rish.sh` | достаёт `rish` и `rish_shizuku.dex` из установленного Shizuku APK (бинарники в репозиторий не входят) |
-| `bin/download-termux-plugins.sh` | скачивает GitHub-сборки Termux:Widget / Termux:API / Termux:Boot |
+| `bin/download-termux-plugins.sh` | скачивает GitHub-сборки Termux:Widget / Termux:API / Termux:Boot и сверяет SHA-256 |
 | `bin/install-termux-plugins` | ставит плагины через UI (работает без Shizuku) |
 | `bin/shizuku-install-plugins` | ставит плагины молча через Shizuku (`pm install`; на MIUI блокируется) |
-| `bin/phone-ocr` | снимок экрана через `rsh` + OCR (Tesseract, `rus+eng`) → текст в stdout |
+| `bin/phone-ocr` | снимок экрана через `rsh` во временный файл + OCR (Tesseract, `rus+eng`) → текст в stdout |
 | `bin/cdp-connect` | проброс Chrome DevTools с телефона на `127.0.0.1:9222` через локальный adb |
 | `bin/cdp.mjs` | мини-CLI над Chrome DevTools Protocol: `version`, `list`, `eval <tab> <js>` |
 | `shortcuts/`, `shortcuts/tasks/` | скрипты для Termux:Widget: `DSH-OPEN`, `DSH-START`, `DSH-STOP`, `DSH-RESTART`, `DSH-STATUS`, `DSH-LOG` |
@@ -63,6 +63,10 @@ bash install.sh
 делает симлинки команд в `$PREFIX/bin` (и в `/usr/local/bin` Debian-контейнера,
 если он есть), создаёт динамические ярлыки Termux:Widget и, если установлен
 Shizuku, извлекает `rish_shizuku.dex`.
+
+Запускать `install.sh`/`uninstall.sh` нужно из Termux: изнутри Debian
+`$HOME` равен `/root`, поэтому скрипты откажутся работать, чтобы не разложить
+файлы не туда.
 
 ## Использование
 
@@ -136,6 +140,26 @@ cdp eval 127.0.0.1:8080 'document.title'
 в том числе для вкладки с DSH Web UI (раньше `uiautomator` видел только
 адресную строку Chrome). Порт `adb connect` меняется после перезагрузки —
 смотри строку «IP-адрес и порт» на экране беспроводной отладки.
+
+## Безопасность
+
+- **Токен DSH** хранится в `~/dsh-entry-url` и дублируется в `~/dsh-web.log`;
+  оба файла создаются с правами `600` (лог содержит токен текущего процесса).
+  Не пересылай их и не делай мир читаемыми.
+- **APK-плагины** скачиваются только по HTTPS и сверяются с закреплёнными
+  SHA-256; при несовпадении загрузка прерывается, а установщики повторно
+  проверяют хеш перед установкой. При смене версий плагинов хеши нужно обновить.
+- **`rish_shizuku.dex`** должен быть не доступен для записи (`chmod 400`):
+  `rsh` откажется запускаться с записываемым dex.
+- **CDP** пробрасывается только на `127.0.0.1:9222` через `adb forward`;
+  `cdp eval` выполняет произвольный JS в выбранной вкладке Chrome.
+- **`phone-ocr`** по умолчанию снимает экран во временный файл
+  `/sdcard/dsh-ocr-<pid>-<ns>.png` и удаляет его после распознавания.
+  `PHONE_OCR_FILE` должен быть абсолютным путём только из `A-Za-z0-9._/-`;
+  такой файл остаётся на диске.
+- **Валидация**: `DSH_PORT`, `CDP_PORT`, имя proot-контейнера и аргумент
+  `dsh-ctl logs` проверяются перед использованием; пути, уходящие в
+  `rsh -c`, экранируются/ограничиваются.
 
 ## Ограничения
 

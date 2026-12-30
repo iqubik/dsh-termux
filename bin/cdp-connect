@@ -2,8 +2,15 @@
 # Пробрасывает Chrome DevTools (CDP) с телефона на 127.0.0.1:9222 через локальный adb.
 # Использование: cdp-connect [adb-серийник]
 set -euo pipefail
-command -v adb >/dev/null 2>&1 || { echo "adb не установлен (apt install adb)" >&2; exit 1; }
 PORT="${CDP_PORT:-9222}"
+case "$PORT" in
+  ''|*[!0-9]*) echo "CDP_PORT должен быть числом 1..65535: $PORT" >&2; exit 2 ;;
+esac
+if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+  echo "CDP_PORT вне диапазона 1..65535: $PORT" >&2
+  exit 2
+fi
+command -v adb >/dev/null 2>&1 || { echo "adb не установлен (apt install adb)" >&2; exit 1; }
 TARGET="${1:-}"
 if [ -z "$TARGET" ]; then
   TARGET=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')

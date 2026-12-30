@@ -40,7 +40,8 @@ Android 15 (SDK 35), arm64-v8a, 6 CPU, 10 GiB RAM, диск 225 ГБ (≈112 Г�
 ## OCR и Chrome DevTools (добавлено 2026-12-30)
 
 - `apt install tesseract-ocr tesseract-ocr-rus` → `phone-ocr` читает текст со
-  скриншота (экран можно снимать через `rsh -c 'screencap -p'`).
+  скриншота; временный снимок в `/sdcard/dsh-ocr-<pid>-<ns>.png` удаляется
+  после OCR (`PHONE_OCR_FILE` задаёт постоянный путь).
 - Локальный adb: `apt install adb`; спаривание через «Отладка по Wi‑Fi» →
   `adb pair 127.0.0.1:<порт_пары> <6-значный код>`, затем
   `adb connect 127.0.0.1:<порт>` (на этой сессии — 38865). После спаривания

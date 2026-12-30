@@ -2,6 +2,7 @@
 # dsh-ctl — управление DSH Web на Termux (Debian proot)
 # Использование: dsh-ctl {start|stop|restart|open|status|url|logs}
 set -u
+umask 077
 
 # Окружение: Termux (обычная оболочка) или Debian proot.
 if [ "${container:-}" = "proot-distro" ] || [ -n "${DSH_INSTALL_DIR:-}" ]; then
@@ -17,11 +18,24 @@ export PATH="$PREFIX/bin:$PATH"
 
 DSH_PORT="${DSH_PORT:-8080}"
 DSH_URL="http://127.0.0.1:${DSH_PORT}"
+case "$DSH_PORT" in
+  ''|*[!0-9]*) echo "DSH_PORT должен быть числом 1..65535: $DSH_PORT" >&2; exit 2 ;;
+esac
+if [ "$DSH_PORT" -lt 1 ] || [ "$DSH_PORT" -gt 65535 ]; then
+  echo "DSH_PORT вне диапазона 1..65535: $DSH_PORT" >&2
+  exit 2
+fi
 LOG_FILE="$TERMUX_HOME/dsh-web.log"
 ENTRY_FILE="$TERMUX_HOME/dsh-entry-url"
 PROOT_DISTRO="$PREFIX/bin/proot-distro"
 CONTAINER="${DSH_CONTAINER:-debian}"
 GUEST_DIR="${DSH_GUEST_DIR:-/root/storage/dsha}"
+case "$CONTAINER" in
+  ''|-*|*[!A-Za-z0-9._-]*)
+    echo "Некорректное имя контейнера: $CONTAINER" >&2
+    exit 2
+    ;;
+esac
 
 # Команда внутри Debian: найти dsh в кэше npx или в PATH и запустить web-сервер.
 GUEST_CMD='
@@ -52,6 +66,7 @@ save_entry_url() {
 }
 
 entry_url() {
+  [ -e "$ENTRY_FILE" ] && chmod 600 "$ENTRY_FILE" 2>/dev/null || true
   if [ -s "$ENTRY_FILE" ]; then
     cat "$ENTRY_FILE"
   else
@@ -71,12 +86,14 @@ toast() {
 
 notify_running() {
   api_ready || return 0
+  local ctl
+  printf -v ctl '%q' "$TERMUX_HOME/bin/dsh-ctl"
   timeout 5 "$PREFIX/bin/termux-notification" --id dsh-web \
     --title "DSH Web" --content "Running: ${DSH_URL}" \
     --ongoing --priority low --icon dns \
-    --button1 "Open" --button1-action "$TERMUX_HOME/bin/dsh-ctl open" \
-    --button2 "Restart" --button2-action "$TERMUX_HOME/bin/dsh-ctl restart" \
-    --button3 "Stop" --button3-action "$TERMUX_HOME/bin/dsh-ctl stop" \
+    --button1 "Open" --button1-action "$ctl open" \
+    --button2 "Restart" --button2-action "$ctl restart" \
+    --button3 "Stop" --button3-action "$ctl stop" \
     >/dev/null 2>&1 || true
 }
 
@@ -98,6 +115,7 @@ start_server() {
   fi
   termux-wake-lock >/dev/null 2>&1 || true
   : > "$LOG_FILE"
+  chmod 600 "$LOG_FILE" 2>/dev/null || true
   setsid nohup "$PROOT_DISTRO" login "$CONTAINER" --work-dir "$GUEST_DIR" -- /bin/bash -lc "$GUEST_CMD" >> "$LOG_FILE" 2>&1 < /dev/null &
   echo "Запускаю DSH на $DSH_URL ..."
   i=0
@@ -161,18 +179,28 @@ status_server() {
   tail -n 12 "$LOG_FILE" 2>/dev/null || echo "(лог пуст)"
 }
 
-CMD="${1:-}"
-if [ -z "$CMD" ]; then
-  case "$(basename "$0")" in
-    dsh-start)   CMD=start ;;
-    dsh-stop)    CMD=stop ;;
-    dsh-restart) CMD=restart ;;
-    dsh-open)    CMD=open ;;
-    dsh-url)     CMD=url ;;
-    dsh-logs)    CMD=logs ;;
-    *)           CMD=status ;;
+logs_server() {
+  local n="${1:-50}"
+  case "$n" in
+    ''|*[!0-9]*) echo "Использование: dsh-ctl logs [число_строк]" >&2; return 2 ;;
   esac
-fi
+  tail -n "$n" "$LOG_FILE"
+}
+
+SELF="$(basename "$0")"
+case "$SELF" in
+  dsh-start)   CMD=start ;;
+  dsh-stop)    CMD=stop ;;
+  dsh-restart) CMD=restart ;;
+  dsh-open)    CMD=open ;;
+  dsh-url)     CMD=url ;;
+  dsh-logs)    CMD=logs ;;
+  dsh-status)  CMD=status ;;
+  *)
+    CMD="${1:-status}"
+    if [ "$#" -gt 0 ]; then shift; fi
+    ;;
+esac
 
 case "$CMD" in
   start|stop|restart|open)
@@ -190,6 +218,6 @@ case "$CMD" in
   open)    open_dsh ;;
   status)  status_server ;;
   url)     entry_url ;;
-  logs)    tail -n "${2:-50}" "$LOG_FILE" ;;
+  logs)    logs_server "${1:-50}" ;;
   *) echo "Использование: dsh-ctl {start|stop|restart|open|status|url|logs}" >&2; exit 2 ;;
 esac

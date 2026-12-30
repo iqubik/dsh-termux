@@ -7,10 +7,31 @@ HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
 RSH="$HOME_DIR/bin/rsh"
 APKD="${TERMUX_PLUGINS_DIR:-$HOME_DIR/termux-plugins}"
 LOG="$HOME_DIR/.shizuku-install.log"
+umask 077
+: >> "$LOG"
+chmod 600 "$LOG" 2>/dev/null || true
 exec >>"$LOG" 2>&1
 echo "=== $(date) shizuku watcher start ==="
 
 have() { /system/bin/cmd package list packages 2>/dev/null | grep -q "^package:$1$"; }
+
+apk_sha256() {
+  case "$1" in
+    termux-widget.apk) echo 780ae459be479bedef2146eb00f7bc79f2a4f89dba2bffa7b55c470165bc66ed ;;
+    termux-api.apk)    echo 9e94ee452f9483ac80bfce2556b54645255a3809455ca044dc98221003be452e ;;
+    termux-boot.apk)   echo 97e6d336f05b59f7cb25e8efa7173e0a6e665f3022b75c6d55a69b6399ecacc8 ;;
+    *) return 1 ;;
+  esac
+}
+
+sh_single_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+if [ ! -x "$RSH" ]; then
+  echo "rsh не найден: $RSH"
+  exit 1
+fi
 
 # ждём Shizuku
 while :; do
@@ -26,9 +47,18 @@ done
 
 install_pkg() {
   pkg="$1"; file="$2"
+  local path want got
+  path="$APKD/$file"
   if have "$pkg"; then echo "$pkg already installed"; return 0; fi
+  if [ ! -f "$path" ]; then echo "APK не найден: $path"; return 1; fi
+  want=$(apk_sha256 "$file") || { echo "Неизвестный APK: $file"; return 1; }
+  got=$(sha256sum "$path" | awk '{print $1}')
+  if [ "$got" != "$want" ]; then
+    echo "SHA-256 не совпадает для $path (получено $got)"
+    return 1
+  fi
   echo "installing $file ..."
-  "$RSH" -c "pm install -r -g '$APKD/$file'" 2>&1 | tail -3
+  "$RSH" -c "pm install -r -g $(sh_single_quote "$path")" 2>&1 | tail -3
   if have "$pkg"; then echo "$pkg OK $(date +%T)"; return 0; fi
   echo "$pkg FAILED"
   return 1

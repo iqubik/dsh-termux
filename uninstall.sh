@@ -1,6 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Удаляет установленные скрипты (логи и конфиги остаются).
 set -uo pipefail
+
+# Удаление должно идти из Termux: внутри Debian HOME=/root и пути будут неверными.
+if [ "${container:-}" = "proot-distro" ] || [ -n "${DSH_INSTALL_DIR:-}" ]; then
+  echo "Запусти uninstall.sh из Termux (не из Debian proot)." >&2
+  exit 1
+fi
+
 TERMUX_HOME="${TERMUX_HOME:-${HOME:-/data/data/com.termux/files/home}}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 BIN="$TERMUX_HOME/bin"
@@ -17,7 +24,7 @@ fi
 rm -f "$BIN/dsh-ctl" "$BIN/rsh" "$BIN/extract-rish.sh" \
       "$BIN/download-termux-plugins.sh" "$BIN/install-termux-plugins" \
       "$BIN/shizuku-install-plugins" \
-      "$BIN/rish" "$BIN/rish_shizuku.dex" \
+      "$BIN/rish_shizuku.dex" \
       "$BIN/phone-ocr" "$BIN/cdp-connect" "$BIN/cdp.mjs"
 rm -f "$TERMUX_HOME/.shortcuts/DSH-LOG" "$TERMUX_HOME/.shortcuts/DSH-STATUS"
 rm -f "$TERMUX_HOME/.shortcuts/tasks/DSH-OPEN" "$TERMUX_HOME/.shortcuts/tasks/DSH-START" \

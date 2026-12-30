@@ -8,13 +8,25 @@ export PATH="$PREFIX/bin:$PATH"
 HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
 APKD="${TERMUX_PLUGINS_DIR:-$HOME_DIR/termux-plugins}"
 LOG="$HOME_DIR/.plugin-install.log"
+umask 077
+: >> "$LOG"
+chmod 600 "$LOG" 2>/dev/null || true
 exec >>"$LOG" 2>&1
 echo "=== $(date) install watcher start ==="
 have() { /system/bin/cmd package list packages 2>/dev/null | grep -q "^package:$1$"; }
 wait_pkg() { local pkg="$1" n=0; while ! have "$pkg"; do sleep 2; n=$((n+1)); if [ "$n" -gt 900 ]; then return 1; fi; done; }
+apk_sha256() {
+  case "$1" in
+    termux-widget.apk) echo 780ae459be479bedef2146eb00f7bc79f2a4f89dba2bffa7b55c470165bc66ed ;;
+    termux-api.apk)    echo 9e94ee452f9483ac80bfce2556b54645255a3809455ca044dc98221003be452e ;;
+    termux-boot.apk)   echo 97e6d336f05b59f7cb25e8efa7173e0a6e665f3022b75c6d55a69b6399ecacc8 ;;
+    *) return 1 ;;
+  esac
+}
 open_apk() {
   local file="$1"
   local uri="content://com.termux.files${file}"
+  [ -f "$file" ] || { echo "APK не найден: $file"; return 1; }
   "$PREFIX/bin/am" start --user 0 -f 0x10000000 -a android.intent.action.VIEW \
     -t application/vnd.android.package-archive -d "$uri" \
     --grant-read-uri-permission
@@ -25,11 +37,20 @@ bring_termux() {
 install_file() {
   local pkg="$1" file="$2" tries=0 w
   if have "$pkg"; then return 0; fi
+  local path want got
+  path="$APKD/$file"
+  if [ ! -f "$path" ]; then echo "APK не найден: $path"; return 1; fi
+  want=$(apk_sha256 "$file") || { echo "Неизвестный APK: $file"; return 1; }
+  got=$(sha256sum "$path" | awk '{print $1}')
+  if [ "$got" != "$want" ]; then
+    echo "SHA-256 не совпадает для $path (получено $got)"
+    return 1
+  fi
   while [ "$tries" -lt 3 ]; do
     echo "open $file installer $(date +%T)"
     bring_termux
     sleep 1
-    open_apk "$APKD/$file"
+    open_apk "$path"
     w=0
     while [ "$w" -lt 45 ]; do
       sleep 2

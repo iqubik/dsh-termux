@@ -9,6 +9,11 @@ if [ ! -f "$DEX" ]; then
   echo "Не найден $DEX — запусти $DIR/extract-rish.sh" >&2
   exit 1
 fi
+# app_process не должен подгружать dex, доступный для записи.
+if mode=$(stat -c '%a' "$DEX" 2>/dev/null) && [ $((0$mode & 0222)) -ne 0 ]; then
+  echo "DEX доступен для записи (режим $mode): выполни chmod 400 $DEX" >&2
+  exit 1
+fi
 export RISH_APPLICATION_ID="${RISH_APPLICATION_ID:-com.termux}"
 exec /system/bin/app_process \
   -Djava.class.path="$DEX" \

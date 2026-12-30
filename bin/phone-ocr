@@ -3,14 +3,42 @@
 # Использование: phone-ocr [rus+eng]
 # Нужны: rsh (Shizuku) и tesseract-ocr + языковые пакеты (в Debian).
 set -u
+umask 077
 LANGS="${1:-rus+eng}"
+case "$LANGS" in
+  ''|*[!a-z0-9+]*) echo "Некорректный набор языков: $LANGS" >&2; exit 2 ;;
+esac
 RSH="${RSH_BIN:-$(command -v rsh 2>/dev/null || true)}"
 [ -n "$RSH" ] || RSH="/data/data/com.termux/files/home/bin/rsh"
+if [ ! -x "$RSH" ]; then
+  echo "Не найден исполняемый rsh: $RSH" >&2
+  exit 1
+fi
 command -v tesseract >/dev/null 2>&1 || {
   echo "tesseract не установлен: apt install tesseract-ocr tesseract-ocr-rus" >&2
   exit 1
 }
-OUT="${PHONE_OCR_FILE:-/sdcard/dsh-ocr.png}"
+AUTO_OUT=0
+if [ -n "${PHONE_OCR_FILE:-}" ]; then
+  OUT="$PHONE_OCR_FILE"
+else
+  OUT="/sdcard/dsh-ocr-$$-$(date +%s%N).png"
+  AUTO_OUT=1
+fi
+# Путь уходит в шелл ADB-оболочки: допускаем только безопасные абсолютные пути.
+case "$OUT" in
+  /*) ;;
+  *) echo "PHONE_OCR_FILE должен быть абсолютным путём: $OUT" >&2; exit 2 ;;
+esac
+case "$OUT" in
+  *[!A-Za-z0-9._/-]*) echo "PHONE_OCR_FILE содержит недопустимые символы: $OUT" >&2; exit 2 ;;
+esac
+cleanup() {
+  if [ "$AUTO_OUT" = 1 ]; then
+    "$RSH" -c "rm -f $OUT" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
 "$RSH" -c "screencap -p $OUT" >/dev/null 2>&1 || {
   echo "rsh/screencap не сработал" >&2
   exit 1

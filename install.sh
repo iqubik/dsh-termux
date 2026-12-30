@@ -1,6 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Установка скриптов DSH/Termux из этого репозитория (запускать в Termux).
 set -euo pipefail
+umask 077
+
+# Установка должна идти из Termux: внутри Debian HOME=/root, и файлы уехали бы не туда.
+if [ "${container:-}" = "proot-distro" ] || [ -n "${DSH_INSTALL_DIR:-}" ]; then
+  echo "Запусти install.sh из Termux (не из Debian proot)." >&2
+  exit 1
+fi
+
 REPO="$(cd -- "$(dirname -- "$0")" && pwd)"
 TERMUX_HOME="${TERMUX_HOME:-${HOME:-/data/data/com.termux/files/home}}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
